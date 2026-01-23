@@ -1,0 +1,527 @@
+---
+title: "Resolución Actividad 3 máster Bioinformática UNIR (2025)"
+author: "Carla Garcia Pitarch"
+date: "2026-01-23"
+output: html_document
+
+---
+
+# Paquetes
+
+Para la realización de esta actividad ha sido necesario la instalación y carga de varios paquetes. Estos han sido:
+
+```{r paquetes, echo=TRUE, message=FALSE, warning=FALSE}
+setwd("~/Documentos/MasterBioinformatica/1Q/R_CienciasSalud/Actividades/Actividad 3 grupal/mubio02_act3/Base_de_datos_Los_Simpson")
+
+library(dplyr)
+library(gtsummary)
+library(nortest)
+library(ggplot2)
+library(stats)
+library(tidyr)
+library(tidyverse)
+library(factoextra)
+library(pheatmap)
+library(broom)
+library(pROC)
+```
+\
+También se ha implantado una semilla para garantizar la reproducibilidad de los resultados. 
+
+```{r semilla, echo=TRUE, message=FALSE, warning=FALSE}
+set.seed(2001)
+```
+
+# PASO 1: CARGAR Y LIMPIAR LOS DATOS
+
+El dataset utilizado ha sido **"Basededatos_LosSimpson_completa.csv"**, el cual se trata de una base de datos de 59 individuos que contiene información sobre 97 variables. Entre dichas variables se encuentra la expresión de 37 genes.
+
+```{r datos, echo=TRUE, message=FALSE, warning=FALSE}
+f <- list.files(pattern="Basededatos_LosSimpson_completa.csv", ignore.case=TRUE)[1]
+df <- read.csv(f, fileEncoding="UTF-8-BOM", check.names=FALSE)
+```
+\
+
+Como se nos indica en el enunciado de la actividad, seleccionamos los 37 genes y comprobamos si presentan valores NA.
+
+```{r NA, echo=TRUE, message=FALSE, warning=FALSE}
+genes_df <- df %>% select(ADCY3:UHMK1)
+colSums(is.na(genes_df))
+```
+\
+
+Ningún gen presenta valores NA, por lo que se evita el paso de imputación de los valores NA. Además, se ha comprobado visualmente que no hay ningún gen que presente expresión 0 en todos los individuos, por lo que se mantienen los 37 genes en el estudio.
+
+
+# PASO 2: ANÁLISIS DE NORMALIDAD CON SHAPIRO-WILK
+
+Se realiza el análisis de la normalidad con el test Shapiro-Wilk.
+
+```{r paso2, echo=TRUE, message=FALSE, warning=FALSE}
+shapiro_wilk <- genes_df %>%
+  pivot_longer(everything(), names_to="gen", values_to="expr") %>%
+  group_by(gen) %>%
+  summarise(p_value = shapiro.test(expr)$p.value, .groups="drop") %>%
+  mutate(normal_aprox = ifelse(p_value > 0.05, "SI", "NO"))
+
+table(shapiro_wilk$normal_aprox)
+```
+\
+
+Se comprueba que todos los genes presentan una distribución no normal ya que el p.valor obtenido es menor a 0.05.
+
+
+# PASO 3: ANÁLISIS DE COMPONENTES PRINCIPALES (PCA)
+
+A continuación, se va a realizar el Análisis de Componentes Principales, también conocido como PCA, con los datos de los 37 genes. Es importante destacar que se deben centrar y escalar las variables antes de realizar el PCA.
+
+```{r paso3, echo=TRUE, message=FALSE, warning=FALSE}
+x_pca <- genes_df
+pca <- prcomp(x_pca, center = TRUE, scale. = TRUE) # aqui tambien se centran y se escalan las variables antes del PCA
+summary(pca) #con esto se sabe la desviación estandar que explica cada componente y la proporcion acumulada
+```
+
+Con "summary" se ha obtenido un dato muy importante que es la proporción de varianza que explica cada componente generado. Así, no se trata de una reducción de dimensionalidad muy buena, ya que el componente principal 1 solo explica el 12,48% de la varianza, lo cual se trata de un valor bastante bajo. Necesitaríamos 15 componentes principales para explicar el 75% de la varianza.
+
+Ahora, se extraen los scores de las primeras seis componentes principales y se agregan al dataframe que contenía la expresión de los genes. 
+
+```{r paso3.1, echo=TRUE, message=FALSE, warning=FALSE}
+scores <- as.data.frame(pca$x[,1:6])
+colnames(scores) <- paste0("PC",1:6)
+df_pca <- bind_cols(genes_df, scores) 
+```
+
+Como hemos avanzado anteriormente, la varianza explicada por cada una de las componentes principales no es muy grande. Esto también se observa en la siguiente figura: el scree plot. Dicha figura representa en forma de barras la varianza explicada por cada dimensión y es una buena representación para seleccionar las dimensiones. De manera teórica, cuando el gráfico presenta un "codo", que es un salto grande de varianza, ese sería el mejor valor de dimensión.
+
+```{r paso3.2, echo=TRUE, message=FALSE, warning=FALSE}
+fviz_eig(pca, addlabels = TRUE, ylim = c(0, 20)) 
+```
+
+El scree plot obtenido no presenta un codo definido y eso es debido al bajo porcentaje de varianza explicado por cada dimensión. Así, no estaría muy claro cuántos componentes principales deberíamos retener para la interpretación.
+
+
+# PASO 4: VISUALIZACIÓN Y CLUSTERING 
+
+En siguiente lugar, se va a extraer información sobre las variables, concretamente las coordenadas (de las variables en el espacio PCA), contribuciones (de cada gen sobre los componentes) y cos2 (calidad de representación de las variables). Cuanta mayor contribución y cos2, más importancia presentan las variables para los componentes principales.
+
+```{r paso4, echo=TRUE, message=FALSE, warning=FALSE}
+var <- get_pca_var(pca) 
+head(var$contrib) 
+head(var$coord) 
+head(var$cos2) 
+```
+Dicha información se va a mostrar de manera visual con el mapa de las variables. El mapa de las variables permite interpretar la relación entre variables (en nuestro caso, los genes proporcionados) y su contribución a los componentes principales (en nuestro caso, a los dos primeros componentes principales).
+
+```{r paso4.1, echo=TRUE, message=FALSE, warning=FALSE}
+fviz_pca_var(pca)
+```
+
+El mapa de variables muestra una gran diversidad ya que hay muchos genes que se proyectan en distintas direcciones. Por ejemplo, LEPR y SH2B se proyectan en la misma direccion sobre la dimension 1, indicando una fuerte correlacion positiva. En cambio, NTRK2 y CADM2 se asocian principalmente con la dimensión 2. También hay otros genes que están más próximos al origen, lo que indica una contribución más moderada a los dos primeros componentes, ya que vectores más largos indican mayor contribución. 
+
+El gráfico anterior se trata del mapa de variables en negro, pero también lo podemos construir coloreado según la calidad de representación (cos2). Recordemos que el cos2 indica la calidad de representación de cada variable en el plano factorial mostrado.
+
+```{r paso4.2, echo=TRUE, message=FALSE, warning=FALSE}
+fviz_pca_var(
+  pca, 
+  col.var="cos2",
+  gradient.cols = c("blue", "yellow", "red"),
+  repel = TRUE
+) +
+  ggtitle("PCA - Variables (cos2)") +
+  theme_classic()
+```
+
+También se puede extraer los resultados a nivel de individuos.
+
+```{r paso4.3, echo=TRUE, message=FALSE, warning=FALSE}
+ind <- get_pca_ind(pca)
+head(ind$coord)
+head(ind$cos2)
+head(ind$contrib)
+```
+Al igual que hemos obtenido anteriormente para las variables, se extrae información sobre las coordenadas, la calidad de representación y la contribución de los individuos en el espacio PCA.
+
+También presentamos la representación básica de los individuos en el plano PCA y, como vemos, la dimensión 1 separa dos individuos del resto y la dimensión 2 presenta 50%-50% de individuos a cada lado, por lo que no separa muy bien. En general, tal y como intuíamos por resultados anteriores, las dimensiones no separan bien los individuos.
+
+```{r paso4.4, echo=TRUE, message=FALSE, warning=FALSE}
+fviz_pca_ind(pca, geom="point") +
+  ggtitle("PCA - Individuos") +
+  theme_classic()
+```
+Esta ha sido la representación en negro y a continuación la encontramos coloreada según su calidad de representación (cos2). Los individuos alejados del origen presentan valores elevados de cos2, por lo que están más representados en el plano factorial. Solo los individuos 1 y 2 se encuentran muy representados en la dimensión 1 y los individuos 4, 5 y 23 en la dimensión 2.
+
+```{r paso4.5, echo=TRUE, message=FALSE, warning=FALSE}
+fviz_pca_ind(pca, col.ind = "cos2",
+             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+             repel = TRUE)
+```
+
+El siguiente paso es categorizar la variable IMC en normal, sobrepeso y obesidad. El objetivo es graficar los individuos en el espacio de las primeras dos componentes coloreados por categoría de IMC.
+
+
+```{r paso4.6, echo=TRUE, message=FALSE, warning=FALSE}
+IMC <- with(df,
+            ifelse(imc_kg_m2 < 25, "Normal",
+                   ifelse(imc_kg_m2 < 30, "Sobrepeso",
+                          "Obesidad")))
+
+fviz_pca_ind(
+  pca,
+  geom.ind = "point",
+  col.ind = IMC,  # variable EXTERNA
+  palette = c("Normal" = "blue",
+              "Sobrepeso" = "orange",
+              "Obesidad" = "red"),
+  addEllipses = TRUE,
+  legend.title = "Categoría IMC"
+) +
+  ggtitle("PCA (genes) – individuos coloreados por IMC") +
+  theme_classic()
+```
+
+Por último en este apartado realizaremos el clustering de individuos (3 clusters) basado en sus scores PCA para luego visualizarlo. Para ello utilizamos la función kmeans.
+
+```{r paso4.7, echo=TRUE, message=FALSE, warning=FALSE}
+km_pca <- kmeans(df_pca %>% select(PC1:PC6), centers = 3, nstart = 25)
+
+fviz_cluster(km_pca,
+             data = df_pca %>% select(PC1:PC6),
+             geom = "point",
+             ellipse.type = "norm") +
+  theme_classic()
+```
+
+Vemos claramente que estas dos dimensiones no separan bien los 3 clústeres, ya que el clúster 3 lo agrupa todo. Realmente este resultado no sorprende ya que hemos visto durante todo el ejercicio que los primeros componentes principales no representaban un gran porcentaje de la varianza y que no separaban bien a los individuos.
+
+
+# PASO 5: HEATMAP
+
+Heatmap con los datos crudos de los genes para observar previamente a la realizacion de los  estadisticos las correlaciones entre genes.
+
+```{r paso5, echo=TRUE, message=FALSE, warning=FALSE}
+pheatmap(
+  genes_df,
+  scale = "row",
+  show_rownames = FALSE,
+  border_color = "black",
+  color = colorRampPalette(c("blue","white","red"))(100),
+  legend = TRUE,
+  fontsize = 9,
+  main= "Heatmap datos de los genes crudos"
+)
+```
+
+Realizacion del heatmap con las correlaciones de Spearman entre las variables génicas y los primeros seis componentes principales.
+
+```{r paso5.1, echo=TRUE, message=FALSE, warning=FALSE}
+cor_matrix <- cor(genes_df, scores, method = "spearman")
+pheatmap(cor_matrix, 
+         cluster_cols = FALSE,  
+         cluster_rows = TRUE,    
+         color = colorRampPalette(c("blue", "white", "red"))(100),
+         main = "Correlación de Spearman (Genes vs PCs)")
+```
+
+# PASO 6: TABLAS DESCRIPTIVAS POR TERCILES
+
+Primer paso: calcular terciles para las primeras 3 componentes
+
+```{r paso6, echo=TRUE, message=FALSE, warning=FALSE}
+df_final <- df_pca %>%
+  mutate(
+    PC1_t = cut(PC1, breaks = quantile(PC1, probs = seq(0, 1, 1/3)), 
+                labels = c("t1", "t2", "t3"), include.lowest = TRUE),
+    PC2_t = cut(PC2, breaks = quantile(PC2, probs = seq(0, 1, 1/3)), 
+                labels = c("t1", "t2", "t3"), include.lowest = TRUE),
+    PC3_t = cut(PC3, breaks = quantile(PC3, probs = seq(0, 1, 1/3)), 
+                labels = c("t1", "t2", "t3"), include.lowest = TRUE)
+  )
+```
+Segundo paso: crear tablas descriptivas para PC1, PC2 y PC3
+
+```{r paso6.1, echo=TRUE, message=FALSE, warning=FALSE}
+tabla_pc1 <- df_final %>%
+  select(ADCY3:UHMK1, PC1_t) %>%
+  tbl_summary(
+    by = PC1_t,
+    statistic = list(all_continuous() ~ "{median} ({p25}, {p75})"), # No paramétricas
+    digits = list(all_continuous() ~ 1) # 1 decimal según pautas
+  ) %>%
+  add_p(test = list(all_continuous() ~ "kruskal.test")) %>% # Test no paramétrico
+  modify_header(label = "**Gen**") %>%
+  bold_labels()
+
+tabla_pc1
+
+tabla_pc2 <- df_final %>%
+  select(ADCY3:UHMK1, PC2_t) %>%
+  tbl_summary(
+    by = PC2_t,
+    statistic = list(all_continuous() ~ "{median} ({p25}, {p75})"), # No paramétricas
+    digits = list(all_continuous() ~ 1) # 1 decimal según pautas
+  ) %>%
+  add_p(test = list(all_continuous() ~ "kruskal.test")) %>% # Test no paramétrico
+  modify_header(label = "**Gen**") %>%
+  bold_labels()
+
+tabla_pc2
+
+tabla_pc3 <- df_final %>%
+  select(ADCY3:UHMK1, PC3_t) %>%
+  tbl_summary(
+    by = PC3_t,
+    statistic = list(all_continuous() ~ "{median} ({p25}, {p75})"), # No paramétricas
+    digits = list(all_continuous() ~ 1) # 1 decimal según pautas
+  ) %>%
+  add_p(test = list(all_continuous() ~ "kruskal.test")) %>% # Test no paramétrico
+  modify_header(label = "**Gen**") %>%
+  bold_labels()
+
+tabla_pc3
+```
+
+# PASO 7: REGRESIÓN LOGÍSTICA
+
+Creamos la variable obesidad como binaria (0/1):
+
+```{r paso7, echo=TRUE, message=FALSE, warning=FALSE}
+df_final <- df_final %>%
+  mutate(
+    obesidad = ifelse(df$imc_kg_m2 >= 30, 1, 0)
+  )
+```
+
+Luego exploramos la distribución de la variable dependiente, convertimos la variable respuesta a factor y nos aseguramos que los terciles creados en el paso 6 sean factores:
+
+```{r paso7.1, echo=TRUE, message=FALSE, warning=FALSE}
+table(df_final$obesidad)
+
+df_final$obesidad <- as.factor(df_final$obesidad)
+
+df_final$PC1_t <- as.factor(df_final$PC1_t)
+df_final$PC2_t <- as.factor(df_final$PC2_t)
+df_final$PC3_t <- as.factor(df_final$PC3_t)
+```
+
+A continuación, añadimos variables de ajuste del dataframe original.
+
+```{r paso7.2, echo=TRUE, message=FALSE, warning=FALSE}
+df_final <- df_final %>%
+  mutate(
+    sexo = as.factor(df$sexo),
+    edad = df$edad,
+    tabaco = as.factor(df$tabaco),
+    alcohol = as.factor(df$alcohol),
+    enfermedades = as.factor(df$enfermedades)
+  )
+```
+Y calculamos la relación PC1_t, PC2_t y PC3_t con obesidad.
+
+```{r paso7.3, echo=TRUE, message=FALSE, warning=FALSE}
+# Relación PC1_t con obesidad
+table(df_final$PC1_t, df_final$obesidad)
+chisq.test(df_final$PC1_t, df_final$obesidad)
+
+# Relación PC2_t con obesidad
+table(df_final$PC2_t, df_final$obesidad)
+chisq.test(df_final$PC2_t, df_final$obesidad)
+
+# Relación PC3_t con obesidad
+table(df_final$PC3_t, df_final$obesidad)
+chisq.test(df_final$PC3_t, df_final$obesidad)
+```
+
+Vemos que el p valor no es significativo, ya que es mayor de 0,05, por lo que concluimos que no hay asociación entre terciles de PC1, PC2, PC3 y la obsesidad.
+
+Luego analizamos la relación de las variables de ajuste con obesidad.
+
+```{r paso7.4, echo=TRUE, message=FALSE, warning=FALSE}
+table(df_final$sexo, df_final$obesidad)
+chisq.test(df_final$sexo, df_final$obesidad)
+
+table(df_final$alcohol, df_final$obesidad)
+chisq.test(df_final$alcohol, df_final$obesidad)
+
+table(df_final$tabaco, df_final$obesidad)
+chisq.test(df_final$tabaco, df_final$obesidad)
+
+table(df_final$enfermedades, df_final$obesidad)
+chisq.test(df_final$enfermedades, df_final$obesidad)
+```
+De las variables analizadas, solo el alcohol y la enfermedad tienen asociación significativa con la obesidad.
+
+Además vemos que la edad tampoco se asocia con la obesidad de manera significativa.
+
+```{r paso7.5, echo=TRUE, message=FALSE, warning=FALSE}
+t.test(edad ~ obesidad, data = df_final) 
+```
+
+```{r paso7.6, echo=TRUE, message=FALSE, warning=FALSE}
+modelo_crudo <- glm(
+  obesidad ~ PC1_t,
+  data   = df_final,
+  family = "binomial"
+)
+
+# Resumen del modelo (coeficientes en escala logit)
+summary(modelo_crudo)
+
+# Intervalos de confianza de los coeficientes (escala logit)
+confint(modelo_crudo)
+
+## Odds Ratios a partir de los coeficientes
+exp(modelo_crudo$coefficients)
+exp(coef(modelo_crudo))
+
+# Intervalos de confianza de las Odds Ratios
+exp(confint(modelo_crudo))
+```
+
+Vemos que no hay asociación significativa entre PC1 y obesidad, aunque en el tercil 1 hay muchos menos obesos que en el resto.
+
+Ahora vamos a hacerlo con el modelo ajustado. 
+
+```{r paso7.7, echo=TRUE, message=FALSE, warning=FALSE}
+# Modelo ajustado
+modelo_ajustado1 <- glm(
+  obesidad ~ PC1_t + edad + sexo + alcohol, 
+  data = df_final, 
+  family = "binomial")
+summary(modelo_ajustado1)
+
+modelo_ajustado2 <- glm(
+  obesidad ~ PC1_t + edad + sexo + enfermedades, 
+  data = df_final, 
+  family = "binomial")
+summary(modelo_ajustado2)
+```
+Como son números muy grandes hay que simplificar las variables.
+
+```{r paso7.8, echo=TRUE, message=FALSE, warning=FALSE}
+df_final <- df_final %>%
+  mutate(
+    # Creamos una versión de enfermedad: SI o NO
+    enfermedad_bin = ifelse(enfermedades == "Ninguna", "No", "Si"),
+    enfermedad_bin = as.factor(enfermedad_bin),
+    
+    # Creamos una versión de alcohol: SI o NO
+    alcohol_bin = ifelse(alcohol == "Abstemio", "No", "Si"),
+    alcohol_bin = as.factor(alcohol_bin)
+  )
+
+modelo_ajustado3 <- glm(
+  obesidad ~ PC1_t + edad + sexo + alcohol_bin, 
+  data = df_final, 
+  family = "binomial")
+summary(modelo_ajustado3)
+
+modelo_ajustado4 <- glm(
+  obesidad ~ PC1_t + edad + sexo + enfermedad_bin, 
+  data = df_final, 
+  family = "binomial")
+summary(modelo_ajustado4)
+```
+
+Según los resultados, todos los obesos consumen alcohol de manera moderada o excesiva. No hay ningún obseso que sea abstemio. Por esto, para el modelo completo se utiliza la variable enfermedades
+
+```{r paso7.9, echo=TRUE, message=FALSE, warning=FALSE}
+# Modelo con todas las PCs + Ajustes
+modelo_completo <- glm(
+  obesidad ~ PC1_t + PC2_t + PC3_t + sexo + edad + enfermedad_bin,
+  data   = df_final,
+  family = "binomial"
+)
+
+# Ver el resumen
+summary(modelo_completo)
+
+# Extraer los Odds Ratios finales (lo que va a tu tabla)
+tab_final <- exp(cbind(OR = coef(modelo_completo), confint(modelo_completo)))
+print(tab_final)
+
+# Función adaptada para tus datos
+crear_tabla_regresion <- function(modelo, nombre_modelo) {
+  coef_modelo <- summary(modelo)$coefficients
+  ors <- exp(coef(modelo))
+  # Usamos type="norm" para evitar errores de profiling en muestras pequeñas
+  ic <- exp(confint.default(modelo)) 
+  
+  tabla <- data.frame(
+    Modelo = nombre_modelo,
+    Variable = rownames(coef_modelo),
+    OR = round(ors, 3),
+    IC_95_inf = round(ic[,1], 3),
+    IC_95_sup = round(ic[,2], 3),
+    p_valor = round(coef_modelo[,4], 4)
+  )
+  return(tabla)
+}
+```
+
+A continuación, creamos las tablas con los modelos reales.
+
+```{r paso7.10, echo=TRUE, message=FALSE, warning=FALSE}
+tabla_crudo <- crear_tabla_regresion(modelo_crudo, "Crudo")
+tabla_ajustado <- crear_tabla_regresion(modelo_ajustado4, "Ajustado (Enf)")
+tabla_completo <- crear_tabla_regresion(modelo_completo, "Completo")
+
+# Combinar y ver
+tabla_final_comparativa <- rbind(tabla_crudo, tabla_ajustado, tabla_completo)
+print(tabla_final_comparativa)
+```
+
+Analizamos si el modelo mejoró al añadir edad, sexo y enfermedad con Anova. 
+
+```{r paso7.11, echo=TRUE, message=FALSE, warning=FALSE}
+anova(modelo_crudo, modelo_ajustado4, test = "Chisq")
+```
+
+Vemos que no mejora, ya que no es significativo. Pero ahora analizamos si el modelo mejoró al añadir PC2 y PC3 con Anova. 
+
+```{r paso7.12, echo=TRUE, message=FALSE, warning=FALSE}
+anova(modelo_ajustado4, modelo_completo, test = "Chisq")
+```
+
+De igual manera vemos que el modelo no mejora ya que tampoco es significativo.
+
+
+Ahora realizamos las predicciones y la matriz de confusión del modelo.
+
+```{r paso7.13, echo=TRUE, message=FALSE, warning=FALSE}
+predicciones <- predict(modelo_completo, type = "response")
+clasificacion <- ifelse(predicciones > 0.5, 1, 0)
+tabla_confusion <- table(Predicho = clasificacion, Real = df_final$obesidad)
+print(tabla_confusion)
+```
+Y la curva ROC, la cual representa la sensibilidad vs 1 - especificidad.
+
+```{r paso7.14, echo=TRUE, message=FALSE, warning=FALSE}
+roc_curve <- roc(df_final$obesidad, predicciones)
+plot(roc_curve, main = "Curva ROC - Modelo Final Simpson", col = "blue", lwd = 2, xlab = "1 - Especificidad", ylab = "Sensibilidad")
+text(0.5, 0.3, paste("AUC =", round(auc(roc_curve), 3)), cex = 1.2)
+```
+
+Por último, preparamos los datos para dibujar el Forest Plot.
+
+```{r paso7.15, echo=TRUE, message=FALSE, warning=FALSE}
+# Preparar datos del modelo completo (excluyendo el Intercepto)
+datos_plot <- crear_tabla_regresion(modelo_completo, "Completo")[-1, ] 
+
+# Limpiar nombres para que se vean bien en el gráfico
+datos_plot$Variable <- gsub("PC1_tt", "PC1 Tercil ", datos_plot$Variable)
+datos_plot$Variable <- gsub("PC2_tt", "PC2 Tercil ", datos_plot$Variable)
+datos_plot$Variable <- gsub("PC3_tt", "PC3 Tercil ", datos_plot$Variable)
+datos_plot$Variable <- gsub("enfermedad_binSi", "Presencia Enfermedad", datos_plot$Variable)
+
+# Dibujar el Forest Plot
+ggplot(datos_plot, aes(x = OR, y = Variable)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "red") +
+  geom_errorbarh(aes(xmin = IC_95_inf, xmax = IC_95_sup), height = 0.2, color = "darkblue") +
+  geom_point(size = 3, color = "darkblue") +
+  scale_x_log10() + # Escala logarítmica es mejor para OR
+  labs(title = "Forest Plot: Factores asociados a la Obesidad",
+       subtitle = "Odds Ratios e Intervalos de Confianza (95%)",
+       x = "Odds Ratio (Escala Log)", y = "") +
+  theme_minimal()
+```
+
