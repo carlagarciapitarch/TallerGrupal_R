@@ -1,6 +1,6 @@
 ---
 title: "Resolución Actividad 3 máster Bioinformática UNIR (2025)"
-author: "Carla Garcia Pitarch"
+author: "Carla Garcia Pitarch, Carlos Fernández Castilla, Alex Ibáñez de Fez, Andrea Polo Martín y Abdelfatah Oumouss Aitmoussa"
 date: "2026-01-23"
 output: html_document
 
@@ -11,8 +11,7 @@ output: html_document
 Para la realización de esta actividad ha sido necesario la instalación y carga de varios paquetes. Estos han sido:
 
 ```{r paquetes, echo=TRUE, message=FALSE, warning=FALSE}
-setwd("~/Documentos/MasterBioinformatica/1Q/R_CienciasSalud/Actividades/Actividad 3 grupal/mubio02_act3/Base_de_datos_Los_Simpson")
-
+setwd("C:/Users/angel/Desktop/Master/R/Actividad grupal")
 library(dplyr)
 library(gtsummary)
 library(nortest)
@@ -81,7 +80,7 @@ pca <- prcomp(x_pca, center = TRUE, scale. = TRUE) # aqui tambien se centran y s
 summary(pca) #con esto se sabe la desviación estandar que explica cada componente y la proporcion acumulada
 ```
 
-Con "summary" se ha obtenido un dato muy importante que es la proporción de varianza que explica cada componente generado. Así, no se trata de una reducción de dimensionalidad muy buena, ya que el componente principal 1 solo explica el 12,48% de la varianza, lo cual se trata de un valor bastante bajo. Necesitaríamos 15 componentes principales para explicar el 75% de la varianza.
+Con "summary" se ha obtenido un dato muy importante que es la proporción de varianza que explica cada componente generado. La reducción de dimensionalidad es limitada, lo que indica una alta complejidad en los datos donde la varianza está muy repartida entre múltiples componentes. Necesitaríamos 15 componentes principales para explicar el 75% de la varianza.
 
 Ahora, se extraen los scores de las primeras seis componentes principales y se agregan al dataframe que contenía la expresión de los genes. 
 
@@ -139,6 +138,7 @@ head(ind$coord)
 head(ind$cos2)
 head(ind$contrib)
 ```
+
 Al igual que hemos obtenido anteriormente para las variables, se extrae información sobre las coordenadas, la calidad de representación y la contribución de los individuos en el espacio PCA.
 
 También presentamos la representación básica de los individuos en el plano PCA y, como vemos, la dimensión 1 separa dos individuos del resto y la dimensión 2 presenta 50%-50% de individuos a cada lado, por lo que no separa muy bien. En general, tal y como intuíamos por resultados anteriores, las dimensiones no separan bien los individuos.
@@ -148,6 +148,7 @@ fviz_pca_ind(pca, geom="point") +
   ggtitle("PCA - Individuos") +
   theme_classic()
 ```
+
 Esta ha sido la representación en negro y a continuación la encontramos coloreada según su calidad de representación (cos2). Los individuos alejados del origen presentan valores elevados de cos2, por lo que están más representados en el plano factorial. Solo los individuos 1 y 2 se encuentran muy representados en la dimensión 1 y los individuos 4, 5 y 23 en la dimensión 2.
 
 ```{r paso4.5, echo=TRUE, message=FALSE, warning=FALSE}
@@ -191,7 +192,7 @@ fviz_cluster(km_pca,
   theme_classic()
 ```
 
-Vemos claramente que estas dos dimensiones no separan bien los 3 clústeres, ya que el clúster 3 lo agrupa todo. Realmente este resultado no sorprende ya que hemos visto durante todo el ejercicio que los primeros componentes principales no representaban un gran porcentaje de la varianza y que no separaban bien a los individuos.
+El solapamiento de los clústeres indica que las dos primeras componentes principales no capturan suficiente varianza para diferenciar grupos biológicos claros. Los individuos son demasiado similares entre sí en cuanto a la expresión de estos 37 genes. Realmente este resultado no sorprende ya que hemos visto durante todo el ejercicio que los primeros componentes principales no representaban un gran porcentaje de la varianza y que no separaban bien a los individuos.
 
 
 # PASO 5: HEATMAP
@@ -237,6 +238,7 @@ df_final <- df_pca %>%
                 labels = c("t1", "t2", "t3"), include.lowest = TRUE)
   )
 ```
+
 Segundo paso: crear tablas descriptivas para PC1, PC2 y PC3
 
 ```{r paso6.1, echo=TRUE, message=FALSE, warning=FALSE}
@@ -315,6 +317,7 @@ df_final <- df_final %>%
     enfermedades = as.factor(df$enfermedades)
   )
 ```
+
 Y calculamos la relación PC1_t, PC2_t y PC3_t con obesidad.
 
 ```{r paso7.3, echo=TRUE, message=FALSE, warning=FALSE}
@@ -331,7 +334,7 @@ table(df_final$PC3_t, df_final$obesidad)
 chisq.test(df_final$PC3_t, df_final$obesidad)
 ```
 
-Vemos que el p valor no es significativo, ya que es mayor de 0,05, por lo que concluimos que no hay asociación entre terciles de PC1, PC2, PC3 y la obsesidad.
+Vemos que el p valor no es significativo, ya que es mayor de 0,05, por lo que concluimos que no hay asociación entre terciles de PC1, PC2, PC3 y la obesidad.
 
 Luego analizamos la relación de las variables de ajuste con obesidad.
 
@@ -348,6 +351,7 @@ chisq.test(df_final$tabaco, df_final$obesidad)
 table(df_final$enfermedades, df_final$obesidad)
 chisq.test(df_final$enfermedades, df_final$obesidad)
 ```
+
 De las variables analizadas, solo el alcohol y la enfermedad tienen asociación significativa con la obesidad.
 
 Además vemos que la edad tampoco se asocia con la obesidad de manera significativa.
@@ -395,6 +399,7 @@ modelo_ajustado2 <- glm(
   family = "binomial")
 summary(modelo_ajustado2)
 ```
+
 Como son números muy grandes hay que simplificar las variables.
 
 ```{r paso7.8, echo=TRUE, message=FALSE, warning=FALSE}
@@ -422,7 +427,7 @@ modelo_ajustado4 <- glm(
 summary(modelo_ajustado4)
 ```
 
-Según los resultados, todos los obesos consumen alcohol de manera moderada o excesiva. No hay ningún obseso que sea abstemio. Por esto, para el modelo completo se utiliza la variable enfermedades
+Se observa un fenómeno de separación perfecta en la variable alcohol (ningún obeso es abstemio), lo que impide su uso estable en el modelo logístico multivariante. Por ello, se opta por utilizar la variable enfermedad_bin como ajuste principal
 
 ```{r paso7.9, echo=TRUE, message=FALSE, warning=FALSE}
 # Modelo con todas las PCs + Ajustes
@@ -476,7 +481,7 @@ Analizamos si el modelo mejoró al añadir edad, sexo y enfermedad con Anova.
 anova(modelo_crudo, modelo_ajustado4, test = "Chisq")
 ```
 
-Vemos que no mejora, ya que no es significativo. Pero ahora analizamos si el modelo mejoró al añadir PC2 y PC3 con Anova. 
+Aunque la inclusión de variables de ajuste no mejora estadísticamente el modelo (p > 0.05), se mantienen por su relevancia clínica teórica en el estudio de la obesidad.
 
 ```{r paso7.12, echo=TRUE, message=FALSE, warning=FALSE}
 anova(modelo_ajustado4, modelo_completo, test = "Chisq")
@@ -493,6 +498,7 @@ clasificacion <- ifelse(predicciones > 0.5, 1, 0)
 tabla_confusion <- table(Predicho = clasificacion, Real = df_final$obesidad)
 print(tabla_confusion)
 ```
+
 Y la curva ROC, la cual representa la sensibilidad vs 1 - especificidad.
 
 ```{r paso7.14, echo=TRUE, message=FALSE, warning=FALSE}
@@ -525,3 +531,4 @@ ggplot(datos_plot, aes(x = OR, y = Variable)) +
   theme_minimal()
 ```
 
+Como se observa en el Forest Plot, todos los intervalos de confianza cruzan el valor nulo (OR = 1), confirmando que en esta muestra de 59 individuos, ninguno de los genes (vía PCs) actúa como un predictor independiente significativo de la obesidad.
